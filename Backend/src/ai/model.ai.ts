@@ -1,20 +1,20 @@
 import { ChatGoogle } from "@langchain/google";
-import { ChatMistralAI } from "@langchain/mistralai";
+import { ChatGroq } from "@langchain/groq";
 import { ChatCohere } from "@langchain/cohere";
 import config from "../config/config.js";
 import dotenv from "dotenv";
 dotenv.config();
 
 export const geminiModel = new ChatGoogle({
-  model: "gemini-3.6-flash",
+  model: "gemini-3.5-flash-lite",
   apiKey: config.GEMINI_API_KEY,
   temperature: 0.2,
   maxOutputTokens: 1024,
 });
 
-export const mistralModel = new ChatMistralAI({
-  model: "open-mistral-7b",
-  apiKey: config.MISTRAL_API_KEY,
+export const groqModel = new ChatGroq({
+  model: "openai/gpt-oss-120b",
+  apiKey: config.GROQ_API_KEY,
   temperature: 0.4,
   maxTokens: 1024,
 });

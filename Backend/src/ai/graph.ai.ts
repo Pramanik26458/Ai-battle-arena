@@ -11,7 +11,7 @@ import { HumanMessage, createAgent, providerStrategy } from "langchain";
 
 import {
   geminiModel,
-  mistralModel,
+  groqModel,
   cohereModel,
 } from "./model.ai.js";
 
@@ -37,15 +37,32 @@ const extractContent = (content: unknown): string => {
   return String(content || "");
 };
 
+const invokeWithFallback = async (
+  primary: { invoke: (input: string) => Promise<unknown> },
+  fallback: { invoke: (input: string) => Promise<unknown> },
+  prompt: string,
+  label: string
+): Promise<string> => {
+  try {
+    const res = await primary.invoke(prompt);
+    return extractContent((res as { content?: unknown }).content);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.warn(`[${label}] primary model failed (${message}); falling back to Gemini.`);
+    const fallbackRes = await fallback.invoke(prompt);
+    return extractContent((fallbackRes as { content?: unknown }).content);
+  }
+};
+
 const solutionNode: GraphNode<typeof state> = async (state) => {
-  const [mistralResponse, cohereResponse] = await Promise.all([
-    mistralModel.invoke(state.problem),
-    cohereModel.invoke(state.problem),
+  const [solution_1, solution_2] = await Promise.all([
+    invokeWithFallback(groqModel, geminiModel, state.problem, "Solution 1 (Groq)"),
+    invokeWithFallback(cohereModel, geminiModel, state.problem, "Solution 2 (Cohere)"),
   ]);
 
   return {
-    solution_1: extractContent((mistralResponse as any).content),
-    solution_2: extractContent((cohereResponse as any).content),
+    solution_1,
+    solution_2,
   };
 };
 
@@ -116,9 +133,21 @@ const graph = new StateGraph(state)
   .compile();
 
 export default async function runGraph(problem: string) {
-  const result = await (graph as any).invoke({
-    problem,
-  });
+  const TIMEOUT_MS = 90_000; // 90 seconds max (allows time for rate-limit retries)
 
+  const graphPromise = (graph as any).invoke({ problem });
+  const timeoutPromise = new Promise((_, reject) =>
+    setTimeout(
+      () =>
+        reject(
+          new Error(
+            "AI processing timed out. Please wait a moment and try again with a simpler prompt."
+          )
+        ),
+      TIMEOUT_MS
+    )
+  );
+
+  const result = await Promise.race([graphPromise, timeoutPromise]);
   return result;
 }
